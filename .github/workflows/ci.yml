@@ -31,6 +31,11 @@ jobs:
       - name: Install backend dependencies
         working-directory: backend
         run: npm install --legacy-peer-deps
+      - name: Report backend dependency advisories
+        working-directory: backend
+        run: |
+          npm audit --json > /tmp/backend-audit.json || true
+          node -e 'const a=require("/tmp/backend-audit.json"); console.log(JSON.stringify(a.metadata?.vulnerabilities ?? {})); for (const [name, issue] of Object.entries(a.vulnerabilities ?? {})) console.log(name, issue.severity, issue.range, JSON.stringify(issue.fixAvailable));'
       - name: Generate Prisma client
         working-directory: backend
         env:
