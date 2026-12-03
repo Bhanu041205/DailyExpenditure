@@ -35,7 +35,7 @@ const recurringInput = z.object({
   endAt: z.coerce.date().nullable().optional(),
 });
 
-function userId(req: AuthenticatedRequest) { return req.user.id; }
+function userId(req: { user?: unknown }) { return (req as unknown as AuthenticatedRequest).user.id; }
 function parseId(id: string) { return z.string().min(1).max(64).safeParse(id).success; }
 function error(res: import("express").Response, status: number, message: string) {
   return res.status(status).json({ error: status === 404 ? "NOT_FOUND" : "VALIDATION_ERROR", message });
@@ -81,7 +81,7 @@ function periodStart(period: string, now = new Date()) {
 }
 
 router.get("/me", async (req, res) => {
-  const user = await prisma.user.findUnique({ where: { id: userId(req as AuthenticatedRequest) }, select: { id:true,name:true,email:true,image:true,createdAt:true } });
+  const user = await prisma.user.findUnique({ where: { id: userId(req) }, select: { id:true,name:true,email:true,image:true,createdAt:true } });
   if (!user) return error(res,404,"User not found");
   return res.json(user);
 });
@@ -95,7 +95,7 @@ router.get("/expenses", async (req, res) => {
   }).safeParse(req.query);
   if (!q.success) return error(res,400,"Invalid filters");
   const {search,category,from,to,sort,page,limit}=q.data;
-  const where={userId:userId(req as AuthenticatedRequest),...(category?{category}:{}),
+  const where={userId:userId(req),...(category?{category}:{}),
     ...(from||to?{date:{...(from?{gte:from}:{}),...(to?{lte:to}:{})}}:{}),
     ...(search?{OR:[{title:{contains:search,mode:"insensitive" as const}},{description:{contains:search,mode:"insensitive" as const}}]}:{})};
   const orderBy=sort==="oldest"?{date:"asc" as const}:sort==="amount-high"?{amount:"desc" as const}:sort==="amount-low"?{amount:"asc" as const}:{date:"desc" as const};
@@ -109,7 +109,7 @@ router.get("/expenses", async (req, res) => {
 router.post("/expenses", async (req,res)=>{
   const parsed=expenseInput.safeParse(req.body); if(!parsed.success) return error(res,400,parsed.error.issues[0]?.message ?? "Invalid expense");
   const data=parsed.data;
-  const uid=userId(req as AuthenticatedRequest);
+  const uid=userId(req);
   const expense=await prisma.expense.create({data:{...data,amount:data.amount,userId:uid}});
   const activeBudgets=await prisma.budget.findMany({where:{userId:uid,isActive:true,startDate:{lte:expense.date}}});
   for(const budget of activeBudgets){
@@ -128,24 +128,24 @@ router.post("/expenses", async (req,res)=>{
 });
 router.get("/expenses/:id", async(req,res)=>{
   if(!parseId(req.params.id)) return error(res,404,"Expense not found");
-  const item=await prisma.expense.findFirst({where:{id:req.params.id,userId:userId(req as AuthenticatedRequest)}});
+  const item=await prisma.expense.findFirst({where:{id:req.params.id,userId:userId(req)}});
   if(!item) return error(res,404,"Expense not found"); return res.json(item);
 });
 router.patch("/expenses/:id", async(req,res)=>{
   if(!parseId(req.params.id)) return error(res,404,"Expense not found");
   const parsed=expenseInput.partial().safeParse(req.body); if(!parsed.success||Object.keys(parsed.data??{}).length===0) return error(res,400,"Provide valid fields to update");
-  const found=await prisma.expense.findFirst({where:{id:req.params.id,userId:userId(req as AuthenticatedRequest)}});
+  const found=await prisma.expense.findFirst({where:{id:req.params.id,userId:userId(req)}});
   if(!found) return error(res,404,"Expense not found");
   return res.json(await prisma.expense.update({where:{id:found.id},data:parsed.data}));
 });
 router.delete("/expenses/:id",async(req,res)=>{
-  const found=await prisma.expense.findFirst({where:{id:req.params.id,userId:userId(req as AuthenticatedRequest)}});
+  const found=await prisma.expense.findFirst({where:{id:req.params.id,userId:userId(req)}});
   if(!found) return error(res,404,"Expense not found");
   await prisma.expense.delete({where:{id:found.id}}); return res.status(204).end();
 });
 
 router.get("/analytics/overview",async(req,res)=>{
-  const uid=userId(req as AuthenticatedRequest); const now=new Date(); const start=periodStart("month",now);
+  const uid=userId(req); const now=new Date(); const start=periodStart("month",now);
   const [all,month,previous,categoriesRecent,trend]=await Promise.all([
     prisma.expense.aggregate({where:{userId:uid},_sum:{amount:true},_count:{_all:true}}),
     prisma.expense.aggregate({where:{userId:uid,date:{gte:start}},_sum:{amount:true},_count:{_all:true}}),
@@ -167,7 +167,7 @@ router.get("/analytics/overview",async(req,res)=>{
 router.get("/analytics/summary/:period",async(req,res)=>{
   const valid=["day","week","month","year"].includes(req.params.period);
   if(!valid) return error(res,400,"Period must be day, week, month, or year");
-  const rows=await prisma.expense.findMany({where:{userId:userId(req as AuthenticatedRequest),date:{gte:periodStart(req.params.period)}},select:{date:true,amount:true,category:true}});
+  const rows=await prisma.expense.findMany({where:{userId:userId(req),date:{gte:periodStart(req.params.period)}},select:{date:true,amount:true,category:true}});
   const grouped=new Map<string,{total:number,count:number}>();
   for(const row of rows){
     const d=row.date; const key=req.params.period==="year"?String(d.getFullYear()):req.params.period==="month"?d.toISOString().slice(0,7):req.params.period==="week"?`${d.getFullYear()}-W${Math.ceil((d.getDate()+new Date(d.getFullYear(),d.getMonth(),1).getDay())/7)}`:d.toISOString().slice(0,10);
@@ -176,16 +176,16 @@ router.get("/analytics/summary/:period",async(req,res)=>{
   return res.json(Array.from(grouped,([label,v])=>({_id:label,...v})).sort((a,b)=>a._id.localeCompare(b._id)));
 });
 router.get("/analytics/categories",async(req,res)=>{
-  const rows=await prisma.expense.groupBy({by:["category"],where:{userId:userId(req as AuthenticatedRequest)},_sum:{amount:true},_count:{_all:true},orderBy:{_sum:{amount:"desc"}}});
+  const rows=await prisma.expense.groupBy({by:["category"],where:{userId:userId(req)},_sum:{amount:true},_count:{_all:true},orderBy:{_sum:{amount:"desc"}}});
   return res.json(rows.map(r=>({_id:r.category,total:Number(r._sum.amount??0),count:r._count._all})));
 });
 router.get("/analytics/total",async(req,res)=>{
-  const r=await prisma.expense.aggregate({where:{userId:userId(req as AuthenticatedRequest)},_sum:{amount:true},_count:{_all:true}});
+  const r=await prisma.expense.aggregate({where:{userId:userId(req)},_sum:{amount:true},_count:{_all:true}});
   return res.json({totalAmount:Number(r._sum.amount??0),totalExpenses:r._count._all});
 });
 
 router.get("/budgets",async(req,res)=>{
-  const uid=userId(req as AuthenticatedRequest);
+  const uid=userId(req);
   const budgets=await prisma.budget.findMany({where:{userId:uid,isActive:true},orderBy:{createdAt:"desc"}});
   const now=new Date(); const results=await Promise.all(budgets.map(async b=>{
     const {start,end}=budgetWindow(b,now);
@@ -196,64 +196,69 @@ router.get("/budgets",async(req,res)=>{
 });
 router.post("/budgets",async(req,res)=>{
   const parsed=budgetInput.safeParse(req.body);if(!parsed.success)return error(res,400,parsed.error.issues[0]?.message??"Invalid budget");
-  const b=parsed.data;return res.status(201).json(await prisma.budget.create({data:{...b,userId:userId(req as AuthenticatedRequest)}}));
+  const b=parsed.data;return res.status(201).json(await prisma.budget.create({data:{...b,userId:userId(req)}}));
 });
 router.patch("/budgets/:id",async(req,res)=>{
   const parsed=budgetInput.partial().safeParse(req.body);if(!parsed.success||!Object.keys(parsed.data??{}).length)return error(res,400,"Invalid budget update");
-  const uid=userId(req as AuthenticatedRequest);const existing=await prisma.budget.findFirst({where:{id:req.params.id,userId:uid}});
+  const uid=userId(req);const existing=await prisma.budget.findFirst({where:{id:req.params.id,userId:uid}});
   if(!existing)return error(res,404,"Budget not found");
   return res.json(await prisma.budget.update({where:{id:existing.id},data:parsed.data}));
 });
 router.delete("/budgets/:id",async(req,res)=>{
-  const uid=userId(req as AuthenticatedRequest);const existing=await prisma.budget.findFirst({where:{id:req.params.id,userId:uid}});
+  const uid=userId(req);const existing=await prisma.budget.findFirst({where:{id:req.params.id,userId:uid}});
   if(!existing)return error(res,404,"Budget not found");
   await prisma.budget.delete({where:{id:existing.id}});return res.status(204).end();
 });
 
-router.get("/recurring",async(req,res)=>res.json(await prisma.recurringExpense.findMany({where:{userId:userId(req as AuthenticatedRequest)},orderBy:{nextRunAt:"asc"}})));
+router.get("/recurring",async(req,res)=>res.json(await prisma.recurringExpense.findMany({where:{userId:userId(req)},orderBy:{nextRunAt:"asc"}})));
 router.post("/recurring",async(req,res)=>{
   const parsed=recurringInput.safeParse(req.body);if(!parsed.success)return error(res,400,parsed.error.issues[0]?.message??"Invalid recurring expense");
-  return res.status(201).json(await prisma.recurringExpense.create({data:{...parsed.data,userId:userId(req as AuthenticatedRequest)}}));
+  return res.status(201).json(await prisma.recurringExpense.create({data:{...parsed.data,userId:userId(req)}}));
 });
 router.patch("/recurring/:id",async(req,res)=>{
   const parsed=recurringInput.partial().extend({isActive:z.boolean().optional()}).safeParse(req.body);
   if(!parsed.success||!Object.keys(parsed.data??{}).length)return error(res,400,"Invalid recurring expense update");
-  const existing=await prisma.recurringExpense.findFirst({where:{id:req.params.id,userId:userId(req as AuthenticatedRequest)}});
+  const existing=await prisma.recurringExpense.findFirst({where:{id:req.params.id,userId:userId(req)}});
   if(!existing)return error(res,404,"Recurring expense not found");
   return res.json(await prisma.recurringExpense.update({where:{id:existing.id},data:parsed.data}));
 });
 router.delete("/recurring/:id",async(req,res)=>{
-  const existing=await prisma.recurringExpense.findFirst({where:{id:req.params.id,userId:userId(req as AuthenticatedRequest)}});
+  const existing=await prisma.recurringExpense.findFirst({where:{id:req.params.id,userId:userId(req)}});
   if(!existing)return error(res,404,"Recurring expense not found");
   await prisma.recurringExpense.delete({where:{id:existing.id}});return res.status(204).end();
 });
 router.post("/recurring/:id/run",async(req,res)=>{
-  const uid=userId(req as AuthenticatedRequest);
+  const uid=userId(req);
   const result=await prisma.$transaction(async tx=>{
-    const r=await tx.recurringExpense.findFirst({where:{id:req.params.id,userId:uid,isActive:true}});
+    const r=await tx.recurringExpense.findFirst({where:{id:req.params.id,userId:uid,isActive:true,OR:[{endAt:null},{endAt:{gte:new Date()}}]}});
     if(!r)return null;
-    const expense=await tx.expense.create({data:{userId:uid,title:r.title,category:r.category,amount:r.amount,currency:r.currency,description:r.description,date:new Date(),recurringId:r.id}});
     const next=new Date(r.nextRunAt);
     if(r.frequency==="DAILY")next.setDate(next.getDate()+1);
     if(r.frequency==="WEEKLY")next.setDate(next.getDate()+7);
     if(r.frequency==="MONTHLY"){const day=next.getDate();next.setDate(1);next.setMonth(next.getMonth()+1);next.setDate(Math.min(day,new Date(next.getFullYear(),next.getMonth()+1,0).getDate()));}
     if(r.frequency==="YEARLY")next.setFullYear(next.getFullYear()+1);
-    await tx.recurringExpense.update({where:{id:r.id},data:{lastRunAt:new Date(),nextRunAt:next,...(r.endAt&&next>r.endAt?{isActive:false}:{})}});
+    const now=new Date();
+    const claimed=await tx.recurringExpense.updateMany({
+      where:{id:r.id,userId:uid,isActive:true,nextRunAt:r.nextRunAt},
+      data:{lastRunAt:now,nextRunAt:next,...(r.endAt&&next>r.endAt?{isActive:false}:{})},
+    });
+    if(claimed.count!==1)return null;
+    const expense=await tx.expense.create({data:{userId:uid,title:r.title,category:r.category,amount:r.amount,currency:r.currency,description:r.description,date:now,recurringId:r.id}});
     await tx.notification.create({data:{userId:uid,type:"RECURRING_CREATED",title:"Recurring expense added",message:`${r.title} was added to your expenses.`}});
     return expense;
   });
-  if(!result)return error(res,404,"Recurring expense not found or inactive");
+  if(!result)return error(res,404,"Recurring expense not found, inactive, or already processed");
   return res.status(201).json(result);
 });
 
-router.get("/notifications",async(req,res)=>res.json(await prisma.notification.findMany({where:{userId:userId(req as AuthenticatedRequest)},orderBy:{createdAt:"desc"},take:50})));
+router.get("/notifications",async(req,res)=>res.json(await prisma.notification.findMany({where:{userId:userId(req)},orderBy:{createdAt:"desc"},take:50})));
 router.patch("/notifications/:id/read",async(req,res)=>{
-  const uid=userId(req as AuthenticatedRequest);const n=await prisma.notification.findFirst({where:{id:req.params.id,userId:uid}});
+  const uid=userId(req);const n=await prisma.notification.findFirst({where:{id:req.params.id,userId:uid}});
   if(!n)return error(res,404,"Notification not found");
   return res.json(await prisma.notification.update({where:{id:n.id},data:{readAt:new Date()}}));
 });
 router.post("/insights",async(req,res)=>{
-  const uid=userId(req as AuthenticatedRequest);const start=periodStart("month");
+  const uid=userId(req);const start=periodStart("month");
   const [spent,byCategory,budgets]=await Promise.all([
     prisma.expense.aggregate({where:{userId:uid,date:{gte:start}},_sum:{amount:true},_count:{_all:true}}),
     prisma.expense.groupBy({by:["category"],where:{userId:uid,date:{gte:start}},_sum:{amount:true},orderBy:{_sum:{amount:"desc"}}}),
@@ -275,7 +280,7 @@ router.post("/insights",async(req,res)=>{
   return res.json({monthSpent:total,notes});
 });
 router.get("/export/expenses.csv",async(req,res)=>{
-  const rows=await prisma.expense.findMany({where:{userId:userId(req as AuthenticatedRequest)},orderBy:{date:"desc"}});
+  const rows=await prisma.expense.findMany({where:{userId:userId(req)},orderBy:{date:"desc"}});
   const cell=(v:unknown)=>{let value=String(v??"");if(/^\s*[=+\-@]/.test(value))value="'"+value;return "\"" + value.replace(/\"/g,"\"\"") + "\"";};
   const csv=["Date,Title,Category,Amount,Currency,Description",...rows.map(r=>[r.date.toISOString(),r.title,r.category,r.amount.toString(),r.currency,r.description].map(cell).join(","))].join("\r\n");
   res.setHeader("Content-Type","text/csv; charset=utf-8");res.setHeader("Content-Disposition",'attachment; filename="daily-expenditure.csv"');return res.send(csv);
