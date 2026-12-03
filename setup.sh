@@ -1,39 +1,9 @@
-#!/bin/bash
-
-# Daily Expenditure Tracker - Setup Script
-
-echo "🚀 Installing Daily Expenditure Tracker..."
-
-# Check if Node.js is installed
-if ! command -v node &> /dev/null; then
-    echo "❌ Node.js is not installed. Please install Node.js 18+ from https://nodejs.org"
-    exit 1
-fi
-
-echo "✅ Node.js version: $(node --version)"
-
-# Backend setup
-echo "📦 Setting up backend..."
-cd backend
-npm install
-cp .env.example .env
-echo "✅ Backend dependencies installed"
-
-# Frontend setup
-echo "📦 Setting up frontend..."
-cd ../frontend
-npm install
-echo "✅ Frontend dependencies installed"
-
-cd ..
-
-echo "✅ Installation complete!"
-echo ""
-echo "📝 Next steps:"
-echo "1. Edit backend/.env with your MongoDB connection string"
-echo "2. Start backend: cd backend && npm run dev"
-echo "3. Start frontend: cd frontend && npm start"
-echo "4. Open http://localhost:3000 in your browser"
-echo ""
-echo "🐳 Or use Docker Compose:"
-echo "docker-compose up -d"
+#!/usr/bin/env bash
+set -e
+npm install --global npm@10
+node -e 'const v=process.versions.node.split(".").map(Number); if(v[0]<24 || (v[0]===24 && v[1]<11)) process.exit(1)' || { echo "Install Node.js 24.11+ first."; exit 1; }
+(cd backend && npm install --legacy-peer-deps && { [ -f .env ] || cp .env.example .env; })
+(cd frontend && npm install --legacy-peer-deps && { [ -f .env ] || cp .env.example .env; })
+echo "Dependencies installed. Configure backend/.env with Neon URLs and BETTER_AUTH_SECRET."
+echo "Start backend: cd backend && npm run db:generate && npm run db:deploy && npm run dev"
+echo "Start frontend: cd frontend && npm run dev"

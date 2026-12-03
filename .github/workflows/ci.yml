@@ -1,0 +1,69 @@
+name: DailyExpenditure CI
+on:
+  push:
+    branches: [main, feature/neon-modern-stack]
+  pull_request:
+    branches: [main]
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: ci
+          POSTGRES_PASSWORD: ci
+          POSTGRES_DB: dailyexpenditure
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U ci -d dailyexpenditure"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - name: Use npm 10 to run required Prisma and bundler install scripts
+        run: npm install --global npm@10
+      - name: Install backend dependencies
+        working-directory: backend
+        run: npm install --legacy-peer-deps
+      - name: Report backend dependency advisories
+        working-directory: backend
+        run: |
+          npm audit --json > /tmp/backend-audit.json || true
+          node -e 'const a=require("/tmp/backend-audit.json"); console.log(JSON.stringify(a.metadata?.vulnerabilities ?? {})); for (const [name, issue] of Object.entries(a.vulnerabilities ?? {})) console.log(name, issue.severity, issue.range, JSON.stringify(issue.fixAvailable));'
+      - name: Enforce no high-severity backend advisories
+        working-directory: backend
+        run: npm audit --audit-level=high
+      - name: Generate Prisma client
+        working-directory: backend
+        env:
+          DATABASE_URL: postgresql://ci:ci@localhost:5432/dailyexpenditure?schema=public
+          DIRECT_URL: postgresql://ci:ci@localhost:5432/dailyexpenditure?schema=public
+        run: npx prisma generate
+      - name: Apply PostgreSQL migrations
+        working-directory: backend
+        env:
+          DATABASE_URL: postgresql://ci:ci@localhost:5432/dailyexpenditure?schema=public
+          DIRECT_URL: postgresql://ci:ci@localhost:5432/dailyexpenditure?schema=public
+        run: npx prisma migrate deploy
+      - name: Backend typecheck, integration tests and build
+        working-directory: backend
+        env:
+          DATABASE_URL: postgresql://ci:ci@localhost:5432/dailyexpenditure?schema=public
+          DIRECT_URL: postgresql://ci:ci@localhost:5432/dailyexpenditure?schema=public
+          BETTER_AUTH_SECRET: ci-only-secret-with-at-least-32-characters
+          BETTER_AUTH_URL: http://localhost:5000
+          CORS_ORIGINS: http://localhost:5173
+          NODE_ENV: test
+        run: npm run typecheck && npm test && npm run build
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: npm install --legacy-peer-deps
+      - name: Frontend production build
+        working-directory: frontend
+        run: npm run build
