@@ -35,7 +35,7 @@ A full-stack personal finance workspace for tracking everyday spending, understa
 
 ## Local setup
 
-Use Node.js 24.11+.
+Use Node.js 24.11+ and npm 10 (the setup scripts select npm 10 to run Prisma and bundler install hooks).
 
 1. Create a Neon project and copy its pooled connection string into `backend/.env` as `DATABASE_URL`.
 2. Add Neon’s direct connection string as `DIRECT_URL` for schema migration commands.
