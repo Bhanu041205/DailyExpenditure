@@ -1,13 +1,19 @@
-FROM node:18-alpine
-
+FROM node:24-alpine AS build
 WORKDIR /app
-
 COPY package*.json ./
+RUN npm install
+COPY prisma ./prisma
+COPY prisma.config.ts tsconfig.json ./
+COPY src ./src
+RUN DATABASE_URL="postgresql://build:build@localhost:5432/build" DIRECT_URL="postgresql://build:build@localhost:5432/build" npx prisma generate
+RUN npm run build
 
-RUN npm install --production
-
-COPY . .
-
+FROM node:24-alpine AS runtime
+ENV NODE_ENV=production
+WORKDIR /app
+COPY package*.json ./
+RUN npm install --omit=dev
+COPY --from=build /app/dist ./dist
+COPY --from=build /app/src/generated ./src/generated
 EXPOSE 5000
-
-CMD ["npm", "start"]
+CMD ["node","dist/server.js"]

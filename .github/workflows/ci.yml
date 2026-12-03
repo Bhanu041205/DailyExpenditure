@@ -1,0 +1,36 @@
+name: DailyExpenditure CI
+on:
+  push:
+    branches: [main, feature/neon-modern-stack]
+  pull_request:
+    branches: [main]
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install backend dependencies
+        working-directory: backend
+        run: npm install
+      - name: Generate Prisma client
+        working-directory: backend
+        env:
+          DATABASE_URL: postgresql://ci:ci@localhost:5432/dailyexpenditure
+          DIRECT_URL: postgresql://ci:ci@localhost:5432/dailyexpenditure
+        run: npx prisma generate
+      - name: Backend typecheck and tests
+        working-directory: backend
+        env:
+          DATABASE_URL: postgresql://ci:ci@localhost:5432/dailyexpenditure
+          DIRECT_URL: postgresql://ci:ci@localhost:5432/dailyexpenditure
+          BETTER_AUTH_SECRET: ci-only-secret-with-at-least-32-characters
+        run: npm run typecheck && npm test && npm run build
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: npm install
+      - name: Frontend build
+        working-directory: frontend
+        run: npm run build
