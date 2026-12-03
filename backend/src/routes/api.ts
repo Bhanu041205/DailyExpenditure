@@ -60,14 +60,12 @@ function budgetWindow(budget: { startDate: Date; endDate: Date | null; period: "
     let months = (now.getFullYear() - budget.startDate.getFullYear()) * 12 + now.getMonth() - budget.startDate.getMonth();
     let start = addMonthsClamped(budget.startDate, Math.max(0, months));
     if (start > now && months > 0) { months -= 1; start = addMonthsClamped(budget.startDate, months); }
-    return { start, end: addMonthsClamped(start, 1) };
+    return { start, end: addMonthsClamped(budget.startDate, months + 1) };
   }
   let years = Math.max(0, now.getFullYear() - budget.startDate.getFullYear());
-  let start = new Date(budget.startDate);
-  start.setFullYear(budget.startDate.getFullYear() + years);
-  if (start > now && years > 0) { years -= 1; start = new Date(budget.startDate); start.setFullYear(budget.startDate.getFullYear() + years); }
-  const end = new Date(start); end.setFullYear(end.getFullYear() + 1);
-  return { start, end };
+  let start = addMonthsClamped(budget.startDate, years * 12);
+  if (start > now && years > 0) { years -= 1; start = addMonthsClamped(budget.startDate, years * 12); }
+  return { start, end: addMonthsClamped(budget.startDate, (years + 1) * 12) };
 }
 
 function periodStart(period: string, now = new Date()) {
