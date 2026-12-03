@@ -41,15 +41,19 @@ Use Node.js 24.11+ and npm 10 (the setup scripts select npm 10 to run Prisma and
 2. Add Neon’s direct connection string as `DIRECT_URL` for schema migration commands.
 3. Generate a random Better Auth secret (at least 32 characters), then set `BETTER_AUTH_SECRET`.
 4. Set `BETTER_AUTH_URL=http://localhost:5000` and `CORS_ORIGINS=http://localhost:5173`.
-5. In `backend/`, run `npm install`, `npm run db:generate`, `npm run db:migrate`, and `npm run dev`.
+5. For a **fresh Neon database**, run `cd backend && npm install && npm run db:generate && npm run db:deploy && npm run dev`. This applies the checked-in initial migration; `db:migrate` is for creating new schema migrations during development.
 6. In `frontend/`, set `VITE_API_URL=http://localhost:5000`, run `npm install`, and `npm run dev`.
 7. Open `http://localhost:5173`.
 
 Do not commit `.env` files or paste database credentials into chat.
 
-## Legacy MongoDB migration
+## Fresh database (selected setup)
 
-The importer copies legacy MongoDB users and expenses into Neon. It preserves user IDs and bcrypt password hashes, and creates Better Auth credential accounts so supported bcrypt hashes can be verified at login.
+For this setup, start with an empty Neon database and do not run `npm run migrate:legacy`. Register a new account in the application after the initial schema migration has been applied. The existing MongoDB database is not required and is not changed.
+
+## Optional legacy MongoDB migration
+
+Only use this separate procedure if you later decide to import old MongoDB data. The importer copies legacy MongoDB users and expenses into Neon. It preserves user IDs and bcrypt password hashes, and creates Better Auth credential accounts so supported bcrypt hashes can be verified at login.
 
 1. Back up your MongoDB database first.
 2. Create the Neon schema with `cd backend && npm run db:deploy` after the Prisma migration has been generated and reviewed.
@@ -84,4 +88,4 @@ All endpoints except health and Better Auth’s public sign-in/sign-up/session e
 
 ## Status
 
-This branch is an in-progress modernization. Review the pull request and CI results before merging or deploying. Database migration and live deployment require the owner’s Neon and hosting credentials and are not performed automatically.
+This branch contains the modernization implementation. The automated CI checks validate the schema migration against a clean PostgreSQL service, backend typecheck/tests/build, and frontend production build. For the selected fresh-Neon setup, apply the checked-in migration to your own Neon project with `npm run db:deploy`; no MongoDB import is required. Live database provisioning and deployment require the owner’s Neon and hosting credentials and are not performed automatically.
