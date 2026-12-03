@@ -7,6 +7,20 @@ on:
 jobs:
   verify:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: ci
+          POSTGRES_PASSWORD: ci
+          POSTGRES_DB: dailyexpenditure
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U ci -d dailyexpenditure"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -20,15 +34,24 @@ jobs:
       - name: Generate Prisma client
         working-directory: backend
         env:
-          DATABASE_URL: postgresql://ci:ci@localhost:5432/dailyexpenditure
-          DIRECT_URL: postgresql://ci:ci@localhost:5432/dailyexpenditure
+          DATABASE_URL: postgresql://ci:ci@localhost:5432/dailyexpenditure?schema=public
+          DIRECT_URL: postgresql://ci:ci@localhost:5432/dailyexpenditure?schema=public
         run: npx prisma generate
-      - name: Backend typecheck, tests and build
+      - name: Apply PostgreSQL migrations
         working-directory: backend
         env:
-          DATABASE_URL: postgresql://ci:ci@localhost:5432/dailyexpenditure
-          DIRECT_URL: postgresql://ci:ci@localhost:5432/dailyexpenditure
+          DATABASE_URL: postgresql://ci:ci@localhost:5432/dailyexpenditure?schema=public
+          DIRECT_URL: postgresql://ci:ci@localhost:5432/dailyexpenditure?schema=public
+        run: npx prisma migrate deploy
+      - name: Backend typecheck, integration tests and build
+        working-directory: backend
+        env:
+          DATABASE_URL: postgresql://ci:ci@localhost:5432/dailyexpenditure?schema=public
+          DIRECT_URL: postgresql://ci:ci@localhost:5432/dailyexpenditure?schema=public
           BETTER_AUTH_SECRET: ci-only-secret-with-at-least-32-characters
+          BETTER_AUTH_URL: http://localhost:5000
+          CORS_ORIGINS: http://localhost:5173
+          NODE_ENV: test
         run: npm run typecheck && npm test && npm run build
       - name: Install frontend dependencies
         working-directory: frontend
