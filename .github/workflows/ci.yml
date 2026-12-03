@@ -8,10 +8,12 @@ jobs:
   verify:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with:
           node-version: 24
+      - name: Use npm 10 to run required Prisma and bundler install scripts
+        run: npm install --global npm@10
       - name: Install backend dependencies
         working-directory: backend
         run: npm install
@@ -21,7 +23,7 @@ jobs:
           DATABASE_URL: postgresql://ci:ci@localhost:5432/dailyexpenditure
           DIRECT_URL: postgresql://ci:ci@localhost:5432/dailyexpenditure
         run: npx prisma generate
-      - name: Backend typecheck and tests
+      - name: Backend typecheck, tests and build
         working-directory: backend
         env:
           DATABASE_URL: postgresql://ci:ci@localhost:5432/dailyexpenditure
@@ -31,6 +33,6 @@ jobs:
       - name: Install frontend dependencies
         working-directory: frontend
         run: npm install
-      - name: Frontend build
+      - name: Frontend production build
         working-directory: frontend
         run: npm run build

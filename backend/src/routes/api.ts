@@ -40,6 +40,36 @@ function parseId(id: string) { return z.string().min(1).max(64).safeParse(id).su
 function error(res: import("express").Response, status: number, message: string) {
   return res.status(status).json({ error: status === 404 ? "NOT_FOUND" : "VALIDATION_ERROR", message });
 }
+function addMonthsClamped(date: Date, months: number) {
+  const day = date.getDate();
+  const result = new Date(date);
+  result.setDate(1);
+  result.setMonth(result.getMonth() + months);
+  const lastDay = new Date(result.getFullYear(), result.getMonth() + 1, 0).getDate();
+  result.setDate(Math.min(day, lastDay));
+  return result;
+}
+function budgetWindow(budget: { startDate: Date; endDate: Date | null; period: "WEEKLY" | "MONTHLY" | "YEARLY" }, now = new Date()) {
+  if (budget.endDate) return { start: budget.startDate, end: budget.endDate };
+  if (budget.period === "WEEKLY") {
+    const weeks = Math.max(0, Math.floor((now.getTime() - budget.startDate.getTime()) / (7 * 86400000)));
+    const start = new Date(budget.startDate.getTime() + weeks * 7 * 86400000);
+    return { start, end: new Date(start.getTime() + 7 * 86400000) };
+  }
+  if (budget.period === "MONTHLY") {
+    let months = (now.getFullYear() - budget.startDate.getFullYear()) * 12 + now.getMonth() - budget.startDate.getMonth();
+    let start = addMonthsClamped(budget.startDate, Math.max(0, months));
+    if (start > now && months > 0) { months -= 1; start = addMonthsClamped(budget.startDate, months); }
+    return { start, end: addMonthsClamped(start, 1) };
+  }
+  let years = Math.max(0, now.getFullYear() - budget.startDate.getFullYear());
+  let start = new Date(budget.startDate);
+  start.setFullYear(budget.startDate.getFullYear() + years);
+  if (start > now && years > 0) { years -= 1; start = new Date(budget.startDate); start.setFullYear(budget.startDate.getFullYear() + years); }
+  const end = new Date(start); end.setFullYear(end.getFullYear() + 1);
+  return { start, end };
+}
+
 function periodStart(period: string, now = new Date()) {
   const start = new Date(now);
   if (period === "week") start.setDate(start.getDate() - 6);
@@ -83,9 +113,10 @@ router.post("/expenses", async (req,res)=>{
   const expense=await prisma.expense.create({data:{...data,amount:data.amount,userId:uid}});
   const activeBudgets=await prisma.budget.findMany({where:{userId:uid,isActive:true,startDate:{lte:expense.date}}});
   for(const budget of activeBudgets){
-    const end=budget.endDate??(budget.period==="WEEKLY"?new Date(budget.startDate.getTime()+7*86400000):budget.period==="YEARLY"?new Date(budget.startDate.getFullYear()+1,budget.startDate.getMonth(),budget.startDate.getDate()):new Date(budget.startDate.getFullYear(),budget.startDate.getMonth()+1,budget.startDate.getDate()));
-    if(expense.date>=end||(budget.category&&budget.category!==expense.category))continue;
-    const aggregate=await prisma.expense.aggregate({where:{userId:uid,date:{gte:budget.startDate,lt:end},...(budget.category?{category:budget.category}:{})},_sum:{amount:true}});
+    if(budget.category&&budget.category!==expense.category)continue;
+    const {start,end}=budgetWindow(budget,expense.date);
+    if(expense.date<start||expense.date>=end)continue;
+    const aggregate=await prisma.expense.aggregate({where:{userId:uid,date:{gte:start,lt:end},...(budget.category?{category:budget.category}:{})},_sum:{amount:true}});
     const percent=Number(aggregate._sum.amount??0)/Number(budget.amount)*100;
     if(percent>=budget.alertAt){
       const title=percent>=100?"Budget exceeded":"Budget warning";
@@ -157,7 +188,7 @@ router.get("/budgets",async(req,res)=>{
   const uid=userId(req as AuthenticatedRequest);
   const budgets=await prisma.budget.findMany({where:{userId:uid,isActive:true},orderBy:{createdAt:"desc"}});
   const now=new Date(); const results=await Promise.all(budgets.map(async b=>{
-    const start=b.startDate; const end=b.endDate??(b.period==="WEEKLY"?new Date(start.getTime()+7*86400000):b.period==="YEARLY"?new Date(start.getFullYear()+1,start.getMonth(),start.getDate()):new Date(start.getFullYear(),start.getMonth()+1,start.getDate()));
+    const {start,end}=budgetWindow(b,now);
     const aggregate=await prisma.expense.aggregate({where:{userId:uid,date:{gte:start,lt:end},...(b.category?{category:b.category}:{})},_sum:{amount:true}});
     const spent=Number(aggregate._sum.amount??0); return {...b,spent,percent:Math.round(spent/Number(b.amount)*100)};
   }));
@@ -205,7 +236,7 @@ router.post("/recurring/:id/run",async(req,res)=>{
     const next=new Date(r.nextRunAt);
     if(r.frequency==="DAILY")next.setDate(next.getDate()+1);
     if(r.frequency==="WEEKLY")next.setDate(next.getDate()+7);
-    if(r.frequency==="MONTHLY")next.setMonth(next.getMonth()+1);
+    if(r.frequency==="MONTHLY"){const day=next.getDate();next.setDate(1);next.setMonth(next.getMonth()+1);next.setDate(Math.min(day,new Date(next.getFullYear(),next.getMonth()+1,0).getDate()));}
     if(r.frequency==="YEARLY")next.setFullYear(next.getFullYear()+1);
     await tx.recurringExpense.update({where:{id:r.id},data:{lastRunAt:new Date(),nextRunAt:next,...(r.endAt&&next>r.endAt?{isActive:false}:{})}});
     await tx.notification.create({data:{userId:uid,type:"RECURRING_CREATED",title:"Recurring expense added",message:`${r.title} was added to your expenses.`}});
@@ -236,7 +267,8 @@ router.post("/insights",async(req,res)=>{
     notes.push(`You recorded ${spent._count._all} transactions this month, averaging ₹${(total/spent._count._all).toFixed(2)} each.`);
   }
   for(const b of budgets){
-    const a=await prisma.expense.aggregate({where:{userId:uid,date:{gte:b.startDate, ...(b.endDate?{lt:b.endDate}:{})},...(b.category?{category:b.category}:{})},_sum:{amount:true}});
+    const {start,end}=budgetWindow(b,new Date());
+    const a=await prisma.expense.aggregate({where:{userId:uid,date:{gte:start,lt:end},...(b.category?{category:b.category}:{})},_sum:{amount:true}});
     const pct=Number(a._sum.amount??0)/Number(b.amount)*100;
     if(pct>=b.alertAt)notes.push(`${b.name} budget is at ${Math.round(pct)}% of its limit.`);
   }
@@ -244,7 +276,7 @@ router.post("/insights",async(req,res)=>{
 });
 router.get("/export/expenses.csv",async(req,res)=>{
   const rows=await prisma.expense.findMany({where:{userId:userId(req as AuthenticatedRequest)},orderBy:{date:"desc"}});
-  const cell=(v:unknown)=>`"${String(v??"").replace(/"/g,'""')}"`;
+  const cell=(v:unknown)=>{let value=String(v??"");if(/^\s*[=+\-@]/.test(value))value="'"+value;return "\"" + value.replace(/\"/g,"\"\"") + "\"";};
   const csv=["Date,Title,Category,Amount,Currency,Description",...rows.map(r=>[r.date.toISOString(),r.title,r.category,r.amount.toString(),r.currency,r.description].map(cell).join(","))].join("\r\n");
   res.setHeader("Content-Type","text/csv; charset=utf-8");res.setHeader("Content-Disposition",'attachment; filename="daily-expenditure.csv"');return res.send(csv);
 });

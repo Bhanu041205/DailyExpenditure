@@ -4,7 +4,7 @@ A full-stack personal finance workspace for tracking everyday spending, understa
 
 ## Current architecture (v2 migration branch)
 
-- **Web:** React 19, TypeScript, Vite, Tailwind CSS 4, React Router 7
+- **Web:** React 19, TypeScript, Vite, Tailwind CSS 4, React Router 8
 - **UI:** responsive design system, Lucide icons, Recharts, light/dark theme
 - **Data fetching/forms:** TanStack Query, React Hook Form-ready validation with Zod
 - **API:** Node.js 24, TypeScript, Express 5

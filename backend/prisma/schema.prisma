@@ -7,128 +7,163 @@ datasource db {
   provider = "postgresql"
 }
 
-enum ExpenseCategory { Food Transport Entertainment Shopping Utilities Health Education Housing Personal Other }
-enum BudgetPeriod { WEEKLY MONTHLY YEARLY }
-enum RecurrenceFrequency { DAILY WEEKLY MONTHLY YEARLY }
-enum NotificationType { BUDGET_WARNING BUDGET_EXCEEDED RECURRING_CREATED SPENDING_INSIGHT }
+enum ExpenseCategory {
+  Food
+  Transport
+  Entertainment
+  Shopping
+  Utilities
+  Health
+  Education
+  Housing
+  Personal
+  Other
+}
+
+enum BudgetPeriod {
+  WEEKLY
+  MONTHLY
+  YEARLY
+}
+
+enum RecurrenceFrequency {
+  DAILY
+  WEEKLY
+  MONTHLY
+  YEARLY
+}
+
+enum NotificationType {
+  BUDGET_WARNING
+  BUDGET_EXCEEDED
+  RECURRING_CREATED
+  SPENDING_INSIGHT
+}
 
 model User {
-  id String @id @default(cuid())
-  name String
-  email String @unique
-  emailVerified Boolean @default(false)
-  image String?
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-  sessions Session[]
-  accounts Account[]
-  expenses Expense[]
-  budgets Budget[]
+  id                String              @id @default(cuid())
+  name              String
+  email             String              @unique
+  emailVerified     Boolean             @default(false)
+  image             String?
+  createdAt         DateTime            @default(now())
+  updatedAt         DateTime            @updatedAt
+  sessions          Session[]
+  accounts          Account[]
+  expenses          Expense[]
+  budgets           Budget[]
   recurringExpenses RecurringExpense[]
-  notifications Notification[]
+  notifications     Notification[]
   @@index([createdAt])
 }
+
 model Session {
-  id String @id @default(cuid())
+  id        String   @id @default(cuid())
   expiresAt DateTime
-  token String @unique
+  token     String   @unique
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
   ipAddress String?
   userAgent String?
-  userId String
-  user User @relation(fields:[userId],references:[id],onDelete:Cascade)
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   @@index([userId])
 }
+
 model Account {
-  id String @id @default(cuid())
-  accountId String
-  providerId String
-  userId String
-  user User @relation(fields:[userId],references:[id],onDelete:Cascade)
-  accessToken String?
-  refreshToken String?
-  idToken String?
+  id                   String    @id @default(cuid())
+  accountId            String
+  providerId           String
+  userId               String
+  user                 User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  accessToken          String?
+  refreshToken         String?
+  idToken              String?
   accessTokenExpiresAt DateTime?
   refreshTokenExpiresAt DateTime?
-  scope String?
-  password String?
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-  @@unique([providerId,accountId])
+  scope                String?
+  password             String?
+  createdAt            DateTime  @default(now())
+  updatedAt            DateTime  @updatedAt
+  @@unique([providerId, accountId])
   @@index([userId])
 }
+
 model Verification {
-  id String @id @default(cuid())
+  id         String   @id @default(cuid())
   identifier String
-  value String
-  expiresAt DateTime
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  value      String
+  expiresAt  DateTime
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
   @@index([identifier])
 }
+
 model Expense {
-  id String @id @default(cuid())
-  userId String
-  user User @relation(fields:[userId],references:[id],onDelete:Cascade)
-  title String @db.VarChar(120)
-  category ExpenseCategory
-  amount Decimal @db.Decimal(12,2)
-  currency String @default("INR") @db.VarChar(3)
-  description String? @db.VarChar(1000)
-  date DateTime
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  id          String           @id @default(cuid())
+  userId      String
+  user        User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title       String           @db.VarChar(120)
+  category    ExpenseCategory
+  amount      Decimal          @db.Decimal(12, 2)
+  currency    String           @default("INR") @db.VarChar(3)
+  description String?          @db.VarChar(1000)
+  date        DateTime
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @updatedAt
   recurringId String?
-  recurring RecurringExpense? @relation(fields:[recurringId],references:[id],onDelete:SetNull)
-  @@index([userId,date(sort:Desc)])
-  @@index([userId,category,date])
+  recurring   RecurringExpense? @relation(fields: [recurringId], references: [id], onDelete: SetNull)
+  @@index([userId, date(sort: Desc)])
+  @@index([userId, category, date])
   @@index([recurringId])
 }
+
 model Budget {
-  id String @id @default(cuid())
-  userId String
-  user User @relation(fields:[userId],references:[id],onDelete:Cascade)
-  name String @db.VarChar(100)
-  category ExpenseCategory?
-  amount Decimal @db.Decimal(12,2)
-  currency String @default("INR") @db.VarChar(3)
-  period BudgetPeriod @default(MONTHLY)
+  id        String          @id @default(cuid())
+  userId    String
+  user      User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name      String          @db.VarChar(100)
+  category  ExpenseCategory?
+  amount    Decimal         @db.Decimal(12, 2)
+  currency  String          @default("INR") @db.VarChar(3)
+  period    BudgetPeriod    @default(MONTHLY)
   startDate DateTime
-  endDate DateTime?
-  alertAt Int @default(80)
-  isActive Boolean @default(true)
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-  @@index([userId,isActive,startDate])
+  endDate   DateTime?
+  alertAt   Int             @default(80)
+  isActive  Boolean         @default(true)
+  createdAt DateTime        @default(now())
+  updatedAt DateTime        @updatedAt
+  @@index([userId, isActive, startDate])
 }
+
 model RecurringExpense {
-  id String @id @default(cuid())
-  userId String
-  user User @relation(fields:[userId],references:[id],onDelete:Cascade)
-  title String @db.VarChar(120)
-  category ExpenseCategory
-  amount Decimal @db.Decimal(12,2)
-  currency String @default("INR") @db.VarChar(3)
-  description String? @db.VarChar(1000)
-  frequency RecurrenceFrequency
-  nextRunAt DateTime
-  lastRunAt DateTime?
-  endAt DateTime?
-  isActive Boolean @default(true)
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-  expenses Expense[]
-  @@index([userId,isActive,nextRunAt])
+  id          String              @id @default(cuid())
+  userId      String
+  user        User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title       String              @db.VarChar(120)
+  category    ExpenseCategory
+  amount      Decimal             @db.Decimal(12, 2)
+  currency    String              @default("INR") @db.VarChar(3)
+  description String?             @db.VarChar(1000)
+  frequency   RecurrenceFrequency
+  nextRunAt   DateTime
+  lastRunAt   DateTime?
+  endAt       DateTime?
+  isActive    Boolean             @default(true)
+  createdAt   DateTime            @default(now())
+  updatedAt   DateTime            @updatedAt
+  expenses    Expense[]
+  @@index([userId, isActive, nextRunAt])
 }
+
 model Notification {
-  id String @id @default(cuid())
-  userId String
-  user User @relation(fields:[userId],references:[id],onDelete:Cascade)
-  type NotificationType
-  title String @db.VarChar(140)
-  message String @db.VarChar(500)
-  readAt DateTime?
-  createdAt DateTime @default(now())
-  @@index([userId,readAt,createdAt(sort:Desc)])
+  id        String           @id @default(cuid())
+  userId    String
+  user      User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  type      NotificationType
+  title     String           @db.VarChar(140)
+  message   String           @db.VarChar(500)
+  readAt    DateTime?
+  createdAt DateTime         @default(now())
+  @@index([userId, readAt, createdAt(sort: Desc)])
 }
