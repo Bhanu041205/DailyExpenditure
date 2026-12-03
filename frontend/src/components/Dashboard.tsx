@@ -3,15 +3,15 @@ import * as React from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Navigate, useNavigate } from "react-router";
 import { Area, AreaChart, CartesianGrid, Cell, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { Activity, ArrowDownRight, ArrowRight, ArrowUpRight, Bell, CalendarDays, ChartNoAxesCombined, Check, CircleHelp, Download, LayoutDashboard, LogOut, Menu, Moon, Plus, Search, ShieldCheck, Sun, Target, TrendingUp, Wallet, X, Repeat2, Pencil, Trash2, Sparkles } from "lucide-react";
-import { api, type Budget, type Expense, type ExpenseInput, type Recurring } from "../lib/api";
+import { Activity, ArrowDownRight, ArrowRight, ArrowUpRight, Bell, CalendarDays, ChartNoAxesCombined, Check, CircleHelp, Download, LayoutDashboard, LogOut, Menu, Moon, Plus, Search, Settings2, ShieldCheck, Sun, Target, TrendingUp, Wallet, X, Repeat2, Pencil, Trash2, Sparkles } from "lucide-react";
+import { api, type Budget, type Expense, type ExpenseInput, type Recurring, type User } from "../lib/api";
 import { authClient } from "../lib/auth-client";
 import { useTheme } from "./ThemeProvider";
 
 const currency=(v:number|string)=>new Intl.NumberFormat("en-IN",{style:"currency",currency:"INR",maximumFractionDigits:2}).format(Number(v)||0);
 const shortDate=(v:string)=>new Date(v).toLocaleDateString("en-IN",{day:"numeric",month:"short",year:"numeric"});
 const palette=["#7c8df5","#a5b4fc","#8dc7b7","#f3bc7a","#df9ca9","#b5a4df","#88b9d4"];
-const nav=[{id:"overview",label:"Overview",icon:LayoutDashboard},{id:"transactions",label:"Transactions",icon:Wallet},{id:"analytics",label:"Analytics",icon:ChartNoAxesCombined},{id:"budgets",label:"Budgets",icon:Target},{id:"recurring",label:"Recurring",icon:Repeat2},{id:"insights",label:"Insights",icon:Sparkles}];
+const nav=[{id:"overview",label:"Overview",icon:LayoutDashboard},{id:"transactions",label:"Transactions",icon:Wallet},{id:"analytics",label:"Analytics",icon:ChartNoAxesCombined},{id:"budgets",label:"Budgets",icon:Target},{id:"recurring",label:"Recurring",icon:Repeat2},{id:"insights",label:"Insights",icon:Sparkles},{id:"settings",label:"Settings",icon:Settings2}];
 type Tab=typeof nav[number]["id"];
 export function Dashboard() {
   const navigate=useNavigate();const qc=useQueryClient();const {theme,toggle}=useTheme();
@@ -51,6 +51,7 @@ export function Dashboard() {
         {tab==="budgets"&&<BudgetsPage items={budgets.data??[]} onAdd={()=>setModal("budget")} onDelete={id=>deleteBudget.mutate(id)}/>}
         {tab==="recurring"&&<RecurringPage items={recurring.data??[]} onAdd={()=>setModal("recurring")} onRun={id=>runRecurring.mutate(id)} onDelete={id=>deleteRecurring.mutate(id)}/>}
         {tab==="insights"&&<InsightsPage notifications={notifications.data??[]} onRead={id=>markRead.mutate(id)}/>}
+        {tab==="settings"&&<SettingsPage user={user} theme={theme} onToggleTheme={toggle} onExport={()=>window.open(`${import.meta.env.VITE_API_URL||"http://localhost:5000"}/api/export/expenses.csv`,"_blank")} onSignOut={logout}/>}
       </div>
     </main>
     {modal&&<EntryModal type={modal} editing={editing} onClose={()=>setModal(null)} onSaved={()=>{setModal(null);setEditing(null);void refresh();setNotice("Saved successfully.");}}/>}
@@ -103,6 +104,16 @@ function EntryModal({type,editing,onClose,onSaved}:{type:"expense"|"budget"|"rec
   {!isExpense&&!isBudget&&<><div className="form-two"><label>Frequency<select value={form.frequency} onChange={e=>set("frequency",e.target.value)}><option value="DAILY">Daily</option><option value="WEEKLY">Weekly</option><option value="MONTHLY">Monthly</option><option value="YEARLY">Yearly</option></select></label><label>Next date<input type="date" value={form.nextRunAt} onChange={e=>set("nextRunAt",e.target.value)}/></label></div></>}
   {error&&<div className="form-error">{error}</div>}<div className="modal-actions"><button type="button" className="button button-secondary" onClick={onClose}>Cancel</button><button className="button button-primary" disabled={busy}>{busy?"Saving…":editing?"Save changes":"Save entry"}</button></div>
  </form></section></div>;
+}
+function SettingsPage({user,theme,onToggleTheme,onExport,onSignOut}:{user:User;theme:"light"|"dark";onToggleTheme:()=>void;onExport:()=>void;onSignOut:()=>void}){
+ return <><PageHeading eyebrow="YOUR ACCOUNT, YOUR PREFERENCES" title="Settings" description="A few details to make DailyExpenditure feel like yours."/>
+  <div className="settings-grid">
+   <section className="panel settings-card"><span className="eyebrow">ACCOUNT PROFILE</span><div className="settings-profile"><div className="avatar settings-avatar">{user.name.slice(0,1).toUpperCase()}</div><div><strong>{user.name}</strong><span>{user.email}</span></div></div><p>Your account is protected by Better Auth managed sessions. Your expenses are private to this account.</p></section>
+   <section className="panel settings-card"><span className="eyebrow">APPEARANCE</span><h3>Choose your workspace theme</h3><p>Switch between a bright workspace and a softer dark theme. Your choice is saved on this device.</p><button className="button button-secondary" onClick={onToggleTheme}>{theme==="light"?<Moon size={16}/>:<Sun size={16}/>} Switch to {theme==="light"?"dark":"light"} mode</button></section>
+   <section className="panel settings-card"><span className="eyebrow">YOUR DATA</span><h3>Take your data with you</h3><p>Export your transactions as a CSV file for your own records or spreadsheet analysis.</p><button className="button button-secondary" onClick={onExport}><Download size={16}/> Export all transactions</button></section>
+   <section className="panel settings-card"><span className="eyebrow">SESSION</span><h3>Finished for now?</h3><p>Sign out of this device. You can safely sign in again whenever you need your dashboard.</p><button className="button button-secondary" onClick={onSignOut}><LogOut size={16}/> Sign out</button></section>
+  </div>
+ </>;
 }
 function Empty({title,text,action}:{title:string;text:string;action?:React.ReactNode}){return <div className="empty-state"><span className="empty-symbol"><Wallet size={22}/></span><strong>{title}</strong><p>{text}</p>{action}</div>;}
 function Skeleton(){return <div className="skeleton-block"><i/><i/><i/></div>;}
