@@ -35,7 +35,7 @@ const recurringInput = z.object({
   endAt: z.coerce.date().nullable().optional(),
 });
 
-function userId(req: { user?: unknown }) { return (req as unknown as AuthenticatedRequest).user.id; }
+function userId(req: object) { return (req as unknown as AuthenticatedRequest).user.id; }
 function parseId(id: string) { return z.string().min(1).max(64).safeParse(id).success; }
 function error(res: import("express").Response, status: number, message: string) {
   return res.status(status).json({ error: status === 404 ? "NOT_FOUND" : "VALIDATION_ERROR", message });

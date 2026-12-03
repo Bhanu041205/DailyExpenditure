@@ -16,6 +16,5 @@ RUN npm install --global npm@10
 COPY package*.json ./
 RUN npm install --omit=dev
 COPY --from=build /app/dist ./dist
-COPY --from=build /app/src/generated ./src/generated
 EXPOSE 5000
 CMD ["node","dist/server.js"]
